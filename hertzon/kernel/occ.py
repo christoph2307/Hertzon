@@ -437,6 +437,22 @@ class BuildContext:
     built: dict[str, list[tuple[int, int]]] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
     stack: list[str] = field(default_factory=list)
+    names: list[str] | None = None            # how build_design was called (tessellate rebuilds the same way)
+    extra_bbox: object = None
+
+
+# Seam turn (radians) given to every full cylinder and cone while the model is rebuilt for a display retry: the
+# seam is the one line where a round face is cut open, at angle 0 of the primitive. Where two round faces of equal
+# radius cross at right angles (two cylinders of the same radius meeting), the crossing point
+# of their intersection curves lies on that seam and gmsh cannot mesh the face ("Impossible to mesh periodic
+# surface"). Turning a cylinder about its own axis does not change its shape, only where its seam lies.
+_SEAM_TURN = 0.0
+
+
+def _turn_seam(o, tag: int, c, ax) -> int:
+    if _SEAM_TURN:
+        o.rotate([(3, tag)], *c, *ax, _SEAM_TURN)
+    return tag
 
 
 EQUATION_MODES = ("Cartesian", "Cylindrical", "Y = f(X)")
@@ -511,7 +527,7 @@ def _create(cmd: Command, ctx: BuildContext) -> list[tuple[int, int]]:
                 surf = _polygon_surface(_regular_polygon(c, start, nseg, p["Axis"]))
                 out = o.extrude(surf, *ax)
                 return [d for d in out if d[0] == 3]
-            return [(3, o.addCylinder(*c, *ax, r))]
+            return [(3, _turn_seam(o, o.addCylinder(*c, *ax, r), c, ax))]
         r1, r2 = ev.length(p["LowerRadius"]), ev.length(p["UpperRadius"])
         if r1 < 0 or r2 < 0 or (r1 == 0 and r2 == 0) or h == 0:
             raise GeometryError("Invalid cone dimensions")
@@ -541,7 +557,9 @@ def _create(cmd: Command, ctx: BuildContext) -> list[tuple[int, int]]:
             if r2 > 0:
                 faces.append(list(range(n0, n0 + nseg)))
             return _faceted_solid(np.array(V), faces)
-        return [(3, o.addCone(*c, *ax, r1, r2))]
+        if abs(r1 - r2) <= 1e-9 * max(r1, r2):          # equal radii: OpenCASCADE refuses such a cone, it is a cylinder
+            return [(3, _turn_seam(o, o.addCylinder(*c, *ax, r1), c, ax))]
+        return [(3, _turn_seam(o, o.addCone(*c, *ax, r1, r2), c, ax))]
     if k == "CreateSphere":
         r = ev.length(p["Radius"])
         if r <= 0:
@@ -1590,7 +1608,7 @@ def model_names(design: Design) -> list[str]:
 def build_design(design: Design, ev: Evaluator, names: list[str] | None = None,
                  extra_bbox=None, on_progress: Callable[[str], None] | None = None) -> BuildContext:
     """Build live objects into the current gmsh model. Errors are collected per object."""
-    ctx = BuildContext(design, ev)
+    ctx = BuildContext(design, ev, names=list(names) if names is not None else None, extra_bbox=extra_bbox)
     live = [o for o in design.live_objects() if names is None or o.name in names]
     regions = [o for o in live if o.history[0].kind == "CreateRegion"]
     for obj in live:
@@ -2147,6 +2165,38 @@ def _curve_polyline(tag: int) -> np.ndarray:
 
 
 def tessellate(ctx: BuildContext, quality: str = "normal") -> dict[str, Tess]:
+    out = _tessellate_once(ctx, quality)
+    # Every cylinder is turned by the same angle, so one angle can put another seam on a crossing: try a few
+    for turn in _SEAM_TURNS:
+        if not any("periodic surface" in e for e in ctx.errors.values()):
+            break
+        if _rebuild_with_turned_seams(ctx, turn):
+            out = _tessellate_once(ctx, quality)
+    return out
+
+
+_SEAM_TURNS = (0.5, 1.2, 2.3, 0.9, 1.9)
+
+
+def _rebuild_with_turned_seams(ctx: BuildContext, turn: float = 0.5) -> bool:
+    """The display mesh of a round face failed on its seam (see _SEAM_TURN): build the same objects again into the
+    same gmsh model with turned seams, in place in ``ctx``. False if that is not possible."""
+    global _SEAM_TURN
+    try:
+        model = gmsh.model.getCurrent()
+        gmsh.model.remove()
+        gmsh.model.add(model)
+        _SEAM_TURN = turn
+        new = build_design(ctx.design, ctx.ev, names=ctx.names, extra_bbox=ctx.extra_bbox)
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        _SEAM_TURN = 0.0
+    ctx.built, ctx.errors, ctx.imports, ctx.used_imports = new.built, new.errors, new.imports, new.used_imports
+    return True
+
+
+def _tessellate_once(ctx: BuildContext, quality: str = "normal") -> dict[str, Tess]:
     all_dt = [dt for lst in ctx.built.values() for dt in lst]
     if not all_dt:
         return {}
