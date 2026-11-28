@@ -378,6 +378,7 @@ class ModelTree(QTreeWidget):
         self.itemSelectionChanged.connect(self._sel)
         self.itemDoubleClicked.connect(self._dbl)
         self._syncing = False
+        self.show_hidden = True               # objects with Visible off (shown in grey italics) are listed
         self._expanded: set[str] = {"Solids", "Sheets", "Lines", "Non Model"}
         doc.changed.connect(lambda *_: self.rebuild())
         doc.geometryChanged.connect(self.rebuild)
@@ -387,6 +388,16 @@ class ModelTree(QTreeWidget):
     def _ctx(self, pos) -> None:
         it = self.itemAt(pos)
         self.contextRequested.emit(it.data(0, ROLE) if it else None, self.viewport().mapToGlobal(pos))
+
+    def set_show_hidden(self, show: bool) -> None:
+        """List the objects with Visible off (cloned tool bodies, ...) or leave them out of the
+        tree, selected or not (right-clicking a hidden object selects it, and it must not be the one left over)."""
+        if show != self.show_hidden:
+            self.show_hidden = show
+            self.rebuild()
+
+    def _listed(self, o) -> bool:
+        return self.show_hidden or o.visible
 
     def _sel(self) -> None:
         if self._syncing:
@@ -431,7 +442,7 @@ class ModelTree(QTreeWidget):
         groups = {}
         grouped = G.groups(des)
         titles = (["Groups"] if grouped else []) + ["Solids", "Sheets", "Lines"]
-        if any(not o.model for o in des.live_objects()):
+        if any(not o.model and self._listed(o) for o in des.live_objects()):
             titles.append("Non Model")
         for title in titles:
             g = QTreeWidgetItem([title])
@@ -449,7 +460,7 @@ class ModelTree(QTreeWidget):
             gi.setExpanded(f"objgroup:{gname}" in self._expanded)
         mats: dict[str, QTreeWidgetItem] = {}
         for o in des.live_objects():
-            if o.group in grouped:
+            if o.group in grouped or not self._listed(o):
                 continue
             t = self.doc.tess.get(o.name)
             dim = t.dim if t else o.dim
@@ -526,20 +537,24 @@ class ModelTree(QTreeWidget):
 
         whole = {g for g, m in G.groups(self.doc.design).items() if names.issuperset(m)}
 
-        def walk(it):
+        def walk(it, in_tools=False):
             d = it.data(0, ROLE)
             if d and d[0] == "objgroup" and d[1] in whole and self.doc.selection_mode == "object":
                 it.setSelected(True)
                 it.parent().setExpanded(True)
                 return                      # a whole group shows as its group item
             if d and d[0] == "object" and d[1] in names and self.doc.selection_mode == "object":
-                it.setSelected(True)
-                p = it.parent()
-                while p is not None:
-                    p.setExpanded(True)
-                    p = p.parent()
+                # an object used as a tool of a boolean is listed under that boolean too: when it also has its own
+                # item, only that one is selected, and the boolean it is a tool of does not open to show it
+                own_item = in_tools and self.doc.design.has_obj(d[1]) and self.doc.design.obj(d[1]).consumed_by is None
+                if not own_item:
+                    it.setSelected(True)
+                    p = it.parent()
+                    while p is not None:
+                        p.setExpanded(True)
+                        p = p.parent()
             for i in range(it.childCount()):
-                walk(it.child(i))
+                walk(it.child(i), in_tools or bool(d and d[0] == "command"))
         for i in range(self.topLevelItemCount()):
             walk(self.topLevelItem(i))
         self.blockSignals(False)

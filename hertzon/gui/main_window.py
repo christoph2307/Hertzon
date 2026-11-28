@@ -106,6 +106,8 @@ class MainWindow(QMainWindow):
         self._eq_page: int | None = None         # its page of the ribbon, shown while the tab is open
         self.view = ModelerView(self.doc)
         self.model_tree = ModelTree(self.doc)
+        self.model_tree.show_hidden = self.settings.value("model_tree/show_hidden", True, type=bool)
+        self.model_tree.rebuild()
         split = QSplitter()
         split.addWidget(self.model_tree)
         from .animation import AnimationBar
@@ -7388,7 +7390,19 @@ class MainWindow(QMainWindow):
                 [Pick(o.name) for o in self.des.live_objects() if o.material == data[1]]))
         else:
             m.addAction("Show All", self.show_all)
+        m.addSeparator()
+        hid = m.addAction("Show Hidden Objects")
+        hid.setCheckable(True)
+        hid.setChecked(self.model_tree.show_hidden)
+        hid.setToolTip("Objects with Visible off are drawn in grey italics; unchecked, they are left out of the tree "
+                       "(cloned tool bodies, ...)")
+        hid.toggled.connect(self._set_tree_show_hidden)
+        m.setToolTipsVisible(True)
         m.exec(pos)
+
+    def _set_tree_show_hidden(self, show: bool) -> None:
+        self.settings.setValue("model_tree/show_hidden", show)
+        self.model_tree.set_show_hidden(show)
 
     def _group_actions(self, m) -> None:
         """Group / Ungroup entries of a context menu, as far as they apply to the selection."""
