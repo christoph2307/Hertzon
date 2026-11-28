@@ -25,6 +25,7 @@ the GitHub release notes.
   S-parameters and memory.
 
 ### Fixed
+- **Cut thin cylinders and tubes are round in the 3D view** (no octagon rims, no waist, no zigzag outline); the display mesh is retried with turned seams, and the solver geometry uses the same turn.
 - **Fast and Discrete sweeps no longer hold every frequency in memory.** EMerge kept the solutions, right hand
   sides and material tensors of all frequencies of a sweep until its end; it now evaluates each frequency
   right after its solve, and the fields are kept only when the sweep saves fields or far fields. The memory
