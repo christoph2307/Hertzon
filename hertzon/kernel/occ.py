@@ -1606,8 +1606,24 @@ def model_names(design: Design) -> list[str]:
 
 
 def build_design(design: Design, ev: Evaluator, names: list[str] | None = None,
-                 extra_bbox=None, on_progress: Callable[[str], None] | None = None) -> BuildContext:
-    """Build live objects into the current gmsh model. Errors are collected per object."""
+                 extra_bbox=None, on_progress: Callable[[str], None] | None = None,
+                 seam_turn: float = 0.0) -> BuildContext:
+    """Build live objects into the current gmsh model. Errors are collected per object. seam_turn: turn every full
+    cylinder and cone by this angle (rad) about its own axis (see _SEAM_TURN): the shape is the same, the seam of its
+    round face lies elsewhere. The solver passes LAST_SEAM_TURN so that its volume mesh gets the same relief as the
+    display mesh did."""
+    global _SEAM_TURN
+    if not seam_turn:
+        return _build_design(design, ev, names, extra_bbox, on_progress)
+    old, _SEAM_TURN = _SEAM_TURN, seam_turn
+    try:
+        return _build_design(design, ev, names, extra_bbox, on_progress)
+    finally:
+        _SEAM_TURN = old
+
+
+def _build_design(design: Design, ev: Evaluator, names: list[str] | None = None,
+                  extra_bbox=None, on_progress: Callable[[str], None] | None = None) -> BuildContext:
     ctx = BuildContext(design, ev, names=list(names) if names is not None else None, extra_bbox=extra_bbox)
     live = [o for o in design.live_objects() if names is None or o.name in names]
     regions = [o for o in live if o.history[0].kind == "CreateRegion"]
@@ -2165,6 +2181,8 @@ def _curve_polyline(tag: int) -> np.ndarray:
 
 
 def tessellate(ctx: BuildContext, quality: str = "normal") -> dict[str, Tess]:
+    global LAST_SEAM_TURN
+    LAST_SEAM_TURN = 0.0
     out = _tessellate_once(ctx, quality)
     # Every cylinder is turned by the same angle, so one angle can put another seam on a crossing: try a few
     for turn in _SEAM_TURNS:
@@ -2172,10 +2190,13 @@ def tessellate(ctx: BuildContext, quality: str = "normal") -> dict[str, Tess]:
             break
         if _rebuild_with_turned_seams(ctx, turn):
             out = _tessellate_once(ctx, quality)
+            if not any("periodic surface" in e for e in ctx.errors.values()):
+                LAST_SEAM_TURN = turn
     return out
 
 
 _SEAM_TURNS = (0.5, 1.2, 2.3, 0.9, 1.9)
+LAST_SEAM_TURN = 0.0      # the turn that made the display mesh work in the last tessellate() (0: none was needed)
 
 
 def _rebuild_with_turned_seams(ctx: BuildContext, turn: float = 0.5) -> bool:

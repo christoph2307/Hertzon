@@ -521,6 +521,9 @@ class Bridge:
             for n, e in ctx.errors.items():
                 warn(f"Object '{n}': {e}")
         self.tess = K.tessellate(ctx, quality="normal")
+        # a seam on a crossing of two round faces defeats gmsh's surface mesher (display and volume mesh alike):
+        # the turn that relieved the display mesh is used for the solver geometry too (shape unchanged)
+        self.seam_turn = K.LAST_SEAM_TURN
         self.probe_bbox = K.model_bbox(ctx.built, self.design)
         # the far field surface of a scattering problem encloses the scatterers only: air or vacuum objects
         # (e.g. a mesh refinement box) are background, and a larger surface raises the far field noise floor
@@ -594,7 +597,11 @@ class Bridge:
     def build_model(self) -> None:
         from emerge._emerge.geometry import GeoVolume, GeoSurface
         em = self.em
-        ctx = K.build_design(self.design, self.ev, names=K.model_names(self.design))
+        turn = getattr(self, "seam_turn", 0.0)
+        if turn:
+            info(f"Round faces turned by {turn:g} rad about their axes (the shape is unchanged): a seam lay on a "
+                 "crossing of two round faces that the mesher cannot handle")
+        ctx = K.build_design(self.design, self.ev, names=K.model_names(self.design), seam_turn=turn)
         for n, e in ctx.errors.items():
             raise RuntimeError(f"Geometry error in '{n}': {e}")
         vols = []
