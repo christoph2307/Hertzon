@@ -3748,8 +3748,13 @@ class MainWindow(QMainWindow):
             self.doc.select([Pick(i.text()) for i in lw.selectedItems()])
 
     def set_visible(self, vis: bool) -> None:
-        for n in self.doc.selected_objects():
+        names = self.doc.selected_objects()
+        for n in names:
             self.des.obj(n).visible = vis
+        if not vis and names:
+            # a hidden body stayed drawn in the selection colour: hiding deselects it
+            self.doc.selection = [s for s in self.doc.selection if s.obj not in names]
+            self.doc.selectionChanged.emit()
         self.doc.dirty = True
         self.view.restyle_all()
         self.model_tree.rebuild()
