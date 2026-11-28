@@ -25,6 +25,24 @@ def _alt_key() -> bool:
 
 HIGHLIGHT = "#e8b04a"          # selected objects, faces, edges
 HIGHLIGHT_METAL = "#ffcf66"    # selected conductors: brighter than copper
+# Pre-highlight of what is under the cursor: a pale steel blue, faint, so that moving the mouse over the model does not
+# flash it; the gold of HIGHLIGHT stays the colour of what is selected
+HOVER = "#9db4cc"
+HOVER_OBJECT_OPACITY = 0.18
+HOVER_FACE_OPACITY = 0.28
+HOVER_LINE_WIDTH = 3
+HOVER_POINT_SIZE = 10
+
+
+def _hover_look(classic_color: str):
+    """(colour, object opacity, face opacity, line width, point size) of the pre-highlight under the cursor: the classic saturated
+    look, or, with the option view/subtle_hover, a pale steel blue that does not flash when the mouse moves over the model."""
+    from . import view_options
+    if view_options.enabled("view/subtle_hover"):
+        return HOVER, HOVER_OBJECT_OPACITY, HOVER_FACE_OPACITY, HOVER_LINE_WIDTH, HOVER_POINT_SIZE
+    return classic_color, 0.45, 0.6, 4, 12
+
+
 SEL_EDGE = "#b06f00"           # dark gold outline of the selection: easy to see what was hit
 PRESELECT = "#ffd27f"
 PLANE_NORMAL = {"XY": 2, "YZ": 0, "XZ": 1, "ZX": 1}     # names XZ; ZX kept for old settings
@@ -707,9 +725,10 @@ class ModelerView(QWidget):
         edge = a.edge_mesh.extract_cells([0])
         point = pv.PolyData(pts[:1])
         # the pre-highlight styles of _update_hover
-        hover = [self._plain_actor(a.mesh, HIGHLIGHT, opacity=0.45), self._plain_actor(face, HIGHLIGHT, opacity=0.6),
-                 self._plain_actor(edge, HIGHLIGHT, line_width=4),
-                 self._plain_actor(point, HIGHLIGHT, point_size=12, spheres=True)]
+        hc, h_obj, h_face, h_line, h_point = _hover_look(HIGHLIGHT)
+        hover = [self._plain_actor(a.mesh, hc, opacity=h_obj), self._plain_actor(face, hc, opacity=h_face),
+                 self._plain_actor(edge, hc, line_width=h_line),
+                 self._plain_actor(point, hc, point_size=h_point, spheres=True)]
         for act in hover:
             act.GetMapper().SetResolveCoincidentTopologyToPolygonOffset()
             act.GetMapper().SetRelativeCoincidentTopologyPolygonOffsetParameters(-2, -2)
@@ -1336,22 +1355,22 @@ class ModelerView(QWidget):
             if a is None:
                 continue
             mode = self.doc.selection_mode
-            color = "#ffb000"
+            color, h_obj, h_face, h_line, h_point = _hover_look("#ffb000")
             if mode == "object" and a.mesh is not None:
-                self._hover_actors.append(self._plain_actor(a.mesh, color, opacity=0.45))
+                self._hover_actors.append(self._plain_actor(a.mesh, color, opacity=h_obj))
             elif mode == "face" and a.mesh is not None:
                 sub = a.mesh.extract_cells(np.where(a.mesh.cell_data["face"] == pk.index)[0])
                 if sub.n_cells:
-                    self._hover_actors.append(self._plain_actor(sub, color, opacity=0.6))
+                    self._hover_actors.append(self._plain_actor(sub, color, opacity=h_face))
             elif mode == "edge" and a.edge_mesh is not None:
                 sub = a.edge_mesh.extract_cells(np.where(a.edge_mesh.cell_data["edge"] == pk.index)[0])
-                self._hover_actors.append(self._plain_actor(sub, color, line_width=4))
+                self._hover_actors.append(self._plain_actor(sub, color, line_width=h_line))
             elif mode == "vertex":
                 t = self.doc.tess.get(pk.obj)
                 if t is not None and pk.index < len(t.vertices):
                     self._hover_actors.append(self._plain_actor(
                         pv.PolyData(np.asarray(t.vertices[pk.index], float).reshape(1, 3)), color,
-                        point_size=12, spheres=True))
+                        point_size=h_point, spheres=True))
         for act in self._hover_actors:
             try:
                 act.GetMapper().SetResolveCoincidentTopologyToPolygonOffset()

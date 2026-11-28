@@ -268,6 +268,8 @@ class MainWindow(QMainWindow):
         self.a_props = A("P&roperties...", self.edit_selected_properties)
         self.a_fit = A("Fit &All", self.view.fit_all, "Ctrl+D")
         self.a_fitsel = A("Fit &Selection", self.view.fit_selection, "Ctrl+E")
+        self.a_hide = A("Hide Selection", lambda: self.set_visible(False), "Ctrl+H",
+                        tip="Hide the selected objects (Show Selection or Show All brings them back)")
         self.a_ortho = A("&Orthographic Projection", lambda on=False: self.view.set_orthographic(bool(on)),
                          tip="Orthographic projection when checked, perspective projection when not",
                          checkable=True)
@@ -356,7 +358,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.a_ortho)
         m.addSeparator()
         m.addAction("Grid Settings...", self.grid_settings)
-        m.addAction("Hide Selection", lambda: self.set_visible(False))
+        m.addAction(self.a_hide)
         m.addAction("Show Selection", lambda: self.set_visible(True))
         m.addAction("Show All", self.show_all)
         m.addAction("Toggle Wireframe of Selection", self.toggle_wireframe)
@@ -561,7 +563,7 @@ class MainWindow(QMainWindow):
         g.large("Orthographic", "projection", self.a_ortho,
                 tip="Orthographic projection when pressed, perspective projection when not pressed")
         g = pg.group("Visibility")
-        g.small("Hide Selection", "hide", lambda: self.set_visible(False))
+        g.small("Hide Selection", "hide", lambda: self.set_visible(False), tip="Hide the selected objects (Ctrl+H)")
         g.small("Show Selection", "show", lambda: self.set_visible(True))
         g.small("Show All", "show", self.show_all)
         g.small("Wireframe", "wire", self.toggle_wireframe)

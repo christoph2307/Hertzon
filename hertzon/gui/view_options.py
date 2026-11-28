@@ -17,6 +17,8 @@ class ViewOption:
 
 OPTIONS: list[ViewOption] = [
     # one entry per option, in the order of the Options dialog
+    ViewOption("view/subtle_hover", "Subtle pre-highlight under the cursor (pale blue instead of orange)", False,
+               "The object, face or edge under the cursor is marked faintly in a pale blue, so that moving the mouse over the model does not flash."),
 ]
 
 
